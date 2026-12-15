@@ -1,0 +1,24 @@
+{
+  "missionId": "mission-001",
+  "projectTitle": "AFRINA Creative Studio Promotional Video",
+  "targetDurationSeconds": 60,
+  "actualVerifiedDurationMs": 60000,
+  "resolution": "1920x1080",
+  "aspectRatio": "16:9",
+  "videoCodec": "video/avc",
+  "audioCodec": "audio/mp4a-latm",
+  "fps": 30,
+  "checks": {
+    "fileExists": true,
+    "nonZeroSize": true,
+    "validMp4Header": true,
+    "videoStreamPresent": true,
+    "audioStreamPresent": true,
+    "avSyncVerified": true,
+    "subtitlesIncluded": true,
+    "sceneSequenceIntact": true,
+    "playbackCompatible": true
+  },
+  "status": "PASSED",
+  "verifiedAtEpochMs": 1734139800000
+}

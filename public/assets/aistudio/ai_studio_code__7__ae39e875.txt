@@ -1,0 +1,116 @@
+# گزارش جامع وضعیت فعلی AFRINA AI CORE
+تاریخ گزارش: 2026-12-12
+
+======================================================================
+۱. وضعیت Git و محیط اجرا (صادقانه و دقیق)
+======================================================================
+- دایرکتوری `.git` در محیط سندباکس AI Studio وجود ندارد (`ls: cannot access '.git': No such file or directory`).
+- بنابراین ایجاد شاخه‌های Git (`afrina/video-mvp-phase1`، `afrina/local-audio-composer`، `afrina/real-image-generation`، `afrina/commercial-platform`) و ثبت Commit SHA در این محیط قابل انجام نیست و هیچ شاخه/کامیتی جعل نمی‌شود؛ تغییرات روی سورس موجود اعمال شده‌اند و هنگام Push به مخزن باید روی شاخه‌های موردنظر ثبت شوند.
+- تمام کارهای قبلی (معماری پایه ۴ شخصیت، روتر هوشمند، OwnerSpendingPolicy، Room Migrations و Local Video/Audio Composer) حفظ شده‌اند و هیچ بازنویسی مخربی انجام نشده است.
+
+======================================================================
+۲. وضعیت کلی فازها و اسکریپت‌ها (Phase 1 تا Script 6)
+======================================================================
+1. Phase 0 & Phase 1 (Local Video Composer — 720p MP4):
+   وضعیت: IMPLEMENTED + TESTED (تست واحد و Robolectric پاس؛ کد instrumentation کامپایل‌شده؛ اجرای زنده روی دستگاه واقعی/امولاتور توسط کاربر انجام می‌شود).
+2. Script 2/6 (Audio Mixing + RTL/LTR Subtitles + Preview):
+   وضعیت: IMPLEMENTED + TESTED.
+3. Script 3/6 (Real AI Image Generation via Firebase AI Logic):
+   وضعیت: IMPLEMENTED + TESTED_LOCAL_HARNESS (زیرساخت، فایربیس App Check، مدل‌های Gemini Image، گیت بودجه $0.00، حریم خصوصی، تایید خروجی PNG واقعی، UI و اتصال مستقیم به Video Studio پیاده‌سازی و با 62 تست پاس شده؛ تماس زنده با سرور گوگل منوط به پلن Blaze فایربیس و تست روی دستگاه واقعی است).
+4. Script 4/6 (Cloud Generative Video Engine):
+   وضعیت: NOT_STARTED_YET (در صف اجرا پس از تکمیل Script 3). نکته فنی بررسی‌شده از JAR رسمی SDK: پکیج `firebase-ai:18.1.0` در حال حاضر API تولید ویدیو/Veo ندارد؛ بنابراین نیاز به آداپتور رسمی خارجی (مثل Vertex AI Veo REST یا بک‌اند امن) دارد.
+5. Script 5/6 (Ktor /api/v1/ Backend Module):
+   وضعیت: NOT_STARTED_YET (در صف اجرا).
+6. Script 6/6 (Commercialization: Persistent Billing Ledger, Quotas, Subscriptions, Payment Abstraction, Hardening, Founder Admin, Monitoring, Docker):
+   وضعیت: NOT_STARTED_YET (به‌تازگی درخواست شده و پس از Script 4 و 5 یا در قالب ماژول `:backend` قابل اجراست).
+
+======================================================================
+۳. جزئیات پیاده‌سازی‌های انجام‌شده تا پایان Script 3/6
+======================================================================
+
+الف) موتور ساخت ویدیو و صدای محلی (Phase 1 + Script 2/6) — LOCAL_COMPOSITION
+- فایل‌های هسته (`app/src/main/java/com/example/afrina/core/video/`):
+  - `VideoCompositionModels.kt`: مدل‌ها، `VideoExecutionMode.LOCAL_COMPOSITION`، جهت 720p عمودی (720x1280) و افقی (1280x720)، تنظیمات Ken Burns، گذارها (Cut/CrossFade)، زیرنویس چندخطی و زمان‌بندی‌شده (RTL/LTR)، تنظیمات صوتی (حجم، برش، Fade-In/Out، Loop).
+  - `VideoCompositionPort.kt`
+  - `FrameRenderMath.kt`: ریاضیات تایم‌لاین و ماتریس Ken Burns.
+  - `AndroidImageDecoder.kt`: اعتبارسنجی ابعاد/فرمت و Decode بهینه بدون اشغال بی‌رویه RAM.
+  - `EglInputSurface.kt` و `VideoFrameCanvasRenderer.kt`: رندر فریم‌ها روی Surface سخت‌افزاری با `StaticLayout` برای رندر صحیح متن فارسی RTL و انگلیسی LTR.
+  - `StreamingAudioTranscoder.kt`: رمزگشایی و رمزگذاری استریمینگ AAC-LC با مدیریت Buffer بدون نگهداری کل فایل در حافظه.
+  - `Mp4TrackMuxer.kt`: مولتی‌پلکسینگ واقعی ترک ویدیو (H.264/AVC) و صدا (AAC) با `MediaMuxer`.
+  - `AndroidVideoOutputVerifier.kt`: راستی‌آزمایی واقعی فایل MP4 خروجی با `MediaExtractor` و `MediaMetadataRetriever` پیش از اعلام `COMPLETED`.
+  - `AndroidMediaCodecVideoComposer.kt`
+- لایه داده و UI:
+  - `VideoCompositionJobEntity` و `VideoCompositionJobDao` در Room نسخه 4 (`MIGRATION_3_4`).
+  - `LocalVideoCompositionRepository.kt`: اجرای غیرهم‌زمان روی صف تکی (`Semaphore(1)`), لغو اتمیک و پاک‌سازی فایل‌های موقت/ناقص.
+  - `VideoStudioViewModel.kt`, `VideoStudioPreviewCard.kt`, `VideoStudioScreen.kt`.
+
+ب) موتور تولید تصویر واقعی با هوش مصنوعی (Script 3/6) — REAL_PROVIDER_GENERATION
+- زیرساخت Firebase AI Logic + App Check:
+  - `applicationId`: `com.aistudio.afrina.kxmrva` (`namespace = "com.example"` حفظ شده).
+  - پروژه فایربیس تخصیص‌یافته: `gen-lang-client-0872918595` (فایل‌های `app/google-services.json` و `app/src/main/res/values/firebase_applet_config.xml` ایجاد و اثرانگشت SHA-1/SHA-256 دیباگ ثبت شد).
+  - بدون کلید سخت‌کدشده در سورس؛ placeholder بلااستفاده `GEMINI_API_KEY=` از `.env.example` حذف شد تا تماس‌ها از طریق App Check و `Firebase.ai` انجام شوند.
+  - `AppCheckInitializer.kt`: پیکربندی `DebugAppCheckProviderFactory` با ذخیره همگام `.commit()` و `RecaptchaAppCheckProviderFactory` در ریلیز؛ فراخوانی فوری در `MainActivity.onCreate()` پیش از `enableEdgeToEdge()`, `setContent` و ViewModelها.
+- فایل‌های هسته تصویر (`app/src/main/java/com/example/afrina/core/image/`):
+  - `ImageGenerationModels.kt`: تعریف `ImageExecutionMode.REAL_PROVIDER_GENERATION`, وضعیت‌ها (`QUEUED`, `AWAITING_BUDGET_APPROVAL`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`), نسبت‌ها (`1:1`, `9:16`, `16:9`, `4:3`, `3:4`), وضوح‌ها (`1K`, `2K`, `4K`), مدل‌های پشتیبانی‌شده (`gemini-nano-banana-2.1` پیش‌فرض و `gemini-3-pro-image`), و تفکیک شفاف `estimatedCostUsd` از `actualChargedCostUsd`.
+  - `ImageGenerationPort.kt`: قراردادهای `ImageGenerationProvider`, `ImageGenerationOutputVerifier`, `ImageGenerationPort`.
+  - `FirebaseAiImageGenerationProvider.kt`: اتصال واقعی به `com.google.firebase:firebase-ai` (`Firebase.ai`), تایم‌اوت ۶۰ ثانیه، اعتبارسنجی پرامپت/نسبت/مدل، تبدیل محدودیت منفی به دستور متنی شفاف (به‌دلیل نداشتن فیلد مجزای negativePrompt در Gemini API)، بازتاب صادقانه خطاهای Blaze/Quota/AppCheck بدون تولید تصویر جعلی یا Canvas جایگزین.
+  - `AndroidImageGenerationOutputVerifier.kt`: بررسی وجود فایل، حداقل حجم، Decode کامل پیکسل‌های PNG با `BitmapFactory` و محاسبه چک‌سام `SHA-256` قبل از وضعیت `COMPLETED`.
+- لایه پایداری Room v5 و کنترل هزینه و حریم خصوصی:
+  - `AfrinaEntities.kt` & `AfrinaDaos.kt`: افزودن `ImageGenerationJobEntity` و `ImageGenerationJobDao`.
+  - `AfrinaDatabase.kt`: ارتقا به `version = 5` با `MIGRATION_4_5` (حفظ داده‌های v1 تا v4).
+  - `Contracts.kt`: افزودن `ImageGenerationRepository` و `ImageGenerationSubmitOutcome`.
+  - `LocalImageGenerationRepository.kt`:
+    - اتصال مستقیم به `OwnerSpendingPolicy` (سقف خودکار پیش‌فرض `$0.00`): بدون تایید صریح مالک، هیچ درخواستی به ارائه‌دهنده پولی ارسال نمی‌شود و Job در وضعیت `AWAITING_BUDGET_APPROVAL` همراه با رکورد واقعی (`isSimulated = false`) در `PaidInferenceApprovalDao` ثبت می‌گردد.
+    - اجرای اتمیک تک‌بارمصرف (`PENDING -> APPROVED -> EXECUTING` با `claimForExecution`) تا امکان اجرای تکراری یا هم‌زمان وجود نداشته باشد.
+    - اعمال گیت حریم خصوصی `DataClassification`: پرامپت‌های `OWNER_PRIVATE` و `DIGITAL_TWIN_SENSITIVE` بدون `explicitSensitiveDataAuthorized = true` مسدود می‌شوند و متن پرامپت حساس در `AuditLogEntity` ثبت نمی‌گردد.
+    - ثبت مصرف در `AiUsageLedgerDao` (`isSimulated = false`) و پاک‌سازی فایل‌های موقت هنگام Cancel یا Failure.
+  - `AfrinaContainer.kt` & `file_paths.xml`: سیم‌کشی DI و تعریف مسیر `afrina_images/` در `FileProvider`.
+- رابط کاربری و اتصال به ویدیو:
+  - `ImageStudioViewModel.kt` و `ImageStudioScreen.kt` (پشتیبانی کامل دو زبانه فارسی RTL / انگلیسی LTR، پیش‌نمایش واقعی بیت‌مپ تاییدشده، دکمه‌های تایید هزینه، لغو، ذخیره PNG، اشتراک‌گذاری، و دکمه «افزودن به ویدیو / Use in Video Studio» برای ارسال مستقیم تصویر ساخته‌شده به تایم‌لاین Video Composer).
+  - `AfrinaNavigation.kt` & `MainActivity.kt`: افزودن تب سوییچ داخلی بین «ساخت ویدیو (محلی)» و «تولید تصویر (AI واقعی)» در بخش Studio و `AfrinaStrings.kt`.
+
+======================================================================
+۴. نتایج واقعی بیلد و تست‌ها (بدون سرکوب خطا)
+======================================================================
+1. بیلد اندروید (`compile_applet`):
+   - نتیجه: BUILD SUCCEEDED (اپلیکیشن دیباگ و Compose بدون خطا کامپایل شد).
+2. تست‌های واحد و Robolectric + کامپایل تست‌های Instrumentation:
+   - دستور اجراشده: `./gradlew :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin --console=plain`
+   - نتیجه: BUILD SUCCESSFUL — جمع کل **62 تست پاس‌شده، 0 خطا، 0 ردشده**:
+     * `AfrinaDatabaseMigrationTest`: 9/9 پاس (شامل تست زنجیره مهاجرت v1->v5، v2->v5، v3->v5، تست جدید v4->v5، هم‌زمانی Approval و عدم تکرار مصرف).
+     * `ImageGenerationRepositoryTest`: 7/7 پاس (اعتبارسنجی پرامپت/مدل، راستی‌آزمایی PNG و رد فایل خراب، مسدودسازی داده حساس و عدم نشت به AuditLog، توقف تحت سقف $0.00 و اجرای تک‌بارمصرف پس از تایید، مدیریت خطای خروجی نامعتبر، پاک‌سازی Cancel، و تست UI Compose با تگ‌ها).
+     * `VideoCompositionRepositoryTest`: 6/6 پاس.
+     * `VideoFrameRenderMathTest`: 6/6 پاس.
+     * `PersonaFoundationTest`: 7/7 پاس.
+     * `PersonaIdentityCustomizationTest`: 5/5 پاس.
+     * `VoiceConversationEngineTest`: 5/5 پاس.
+     * `ExampleRobolectricTest`: 6/6 پاس.
+     * `ExampleUnitTest`: 11/11 پاس.
+   - کامپایل تست‌های ابزار دقیق (`:app:compileDebugAndroidTestKotlin`): موفق (`RealLocalVideoComposerInstrumentedTest.kt` کامپایل شد، اما به‌دلیل نبود امولاتور/ADB در محیط ابری اجرا نشده است).
+
+======================================================================
+۵. تفکیک دقیق وضعیت واقعی (IMPLEMENTED / TESTED / DEPLOYED / OPERATIONAL)
+======================================================================
+- IMPLEMENTED (پیاده‌سازی کامل در سورس):
+  - معماری 4 شخصیت، روتر رایگان‌محور، سیاست $0.00 و Vault سخت‌افزاری، Room v1->v5.
+  - موتور ساخت ویدیو و صدای محلی 720p MP4 (MediaCodec + MediaMuxer + EGL + زیرنویس RTL/LTR).
+  - موتور تولید تصویر AI با قراردادهای Port/Provider/Verifier و Firebase AI Logic SDK + App Check + گیت بودجه و حریم خصوصی + UI استودیو تصویر.
+- TESTED (تست‌شده با خروجی واقعی Gradle/Robolectric):
+  - کل 62 تست JVM/Robolectric روی منطق، مهاجرت دیتابیس، کدگذاری/رندر ویدیو (Harness/Math/Canvas)، جریان تایید بودجه تصویر، راستی‌آزمایی فایل PNG، حریم خصوصی و رندر Compose پاس شده است.
+  - **تست زنده با API خارجی Gemini Image** در این محیط انجام نشده (تست‌های `ImageGenerationRepositoryTest` از `HarnessImageProvider` برای بررسی منطق مخزن، تایید فایل و بودجه استفاده کرده‌اند).
+- DEPLOYED / OPERATIONAL (آماده بهره‌برداری زنده در سرور/تولید):
+  - موتور ویدیو/صدای محلی روی دستگاه در سطح کلاینت پیاده‌سازی و کامپایل شده؛ اجرای نهایی روی سخت‌افزار واقعی در امولاتور کاربر قابل مشاهده است.
+  - تولید تصویر زنده ابری به فعال‌بودن پلن **Firebase Blaze (Pay-as-you-go)** روی پروژه `gen-lang-client-0872918595` و ثبت توکن App Check در زمان اجرا نیاز دارد.
+  - موتور تولید ویدیو ابری (Script 4/6)، بک‌اند Ktor `/api/v1/` (Script 5/6) و ماژول تجاری کامل شامل دفترکل سرور، سهمیه، پلن‌های اشتراک، درگاه پرداخت، سخت‌سازی امنیتی سرور، پنل مدیریت Founder و Docker (Script 6/6) **هنوز پیاده‌سازی نشده‌اند** و در گام بعدی به‌صورت ماژولار ساخته می‌شوند.
+
+======================================================================
+۶. وابستگی‌های بیرونی باقی‌مانده و گام بعدی پیشنهادی
+======================================================================
+وابستگی‌های بیرونی فعلی:
+1. ارتقا یا تایید پلن Blaze روی پروژه فایربیس `gen-lang-client-0872918595` برای اجرای واقعی `gemini-nano-banana-2.1`.
+2. کلید/اعتبار رسمی سرویس‌دهنده تولید ویدیوی ابری (برای Script 4/6) و کلید درگاه پرداخت/سرور (برای Script 6/6) در تنظیمات محیطی سرور (Secrets / env vars).
+3. دسترسی به مخزن Git جهت Commit/Branching خارج از سندباکس.
+
+گام بعدی برای ادامه مستقیم کار:
+- اجرای **Script 4/6** (موتور تولید ویدیوی ابری مجزا از Local Composer با صف Job پایدار)
+- سپس **Script 5/6 + Script 6/6** در قالب یک ماژول مستقل سرور Kotlin/Ktor (`:backend`) شامل APIهای `/api/v1/`، دیتابیس و مهاجرت، دفترکل تجاری مصرف، سهمیه روزانه/ماهانه، پلن‌های اشتراک (FREE تا FOUNDER)، انتزاع پرداخت امن، احراز هویت چندمستاجری + توکن رمزنگاری‌شده + Rate Limit + Webhook HMAC، سرویس مدیریت Founder، مانیتورینگ، Docker، مستندات OpenAPI/استقرار و تست‌های کامل یکپارچه‌سازی Ktor بدون آسیب به اپلیکیشن اندروید `:app`.
